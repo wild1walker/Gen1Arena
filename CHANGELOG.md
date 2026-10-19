@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.38.0
+
+### Fixed
+
+- **FireRed, LeafGreen and Emerald: the mod works when installed on its own.**
+  The 0.37.0 and 0.37.1 release zips were missing `gen3.lua`, the half of the
+  mod that runs on a GBA game: the release packed a hand-kept list of files,
+  and `gen3.lua` was never added to it. On a Gen 3 game `main.lua` handed
+  over to that file, found nothing, and stopped, so there were no backdrops,
+  no **BACKDROPS** row, and nothing in the mod manager's errors to say why.
+  Red, Blue, Yellow, Gold, Silver and Crystal were not affected, and nor was
+  the copy inside Gen1Wild UI, which has always carried the file.
+  Releases are now packed by `tools/pack.sh`, which takes every top-level
+  `.lua` instead of a list, and it refuses to build an archive that lacks a
+  file the code reads by name. The test job builds the same zip and boots the
+  Gen 3 suite from the unpacked copy.
+- **An install missing `gen3.lua` says so.** Instead of a line only the log
+  saw, the mod now fails to load on FireRed, LeafGreen and Emerald with
+  *"gen3.lua is missing from this install ... reinstall Gen1Arena from its
+  latest release"* on its **VIEW ERROR..** page and in the manager's errors.
+
+### Changed
+
+- **Every backdrop fills the screen, like the route's.** The pictures end in
+  a flat band of colour, the strip the message box covers on the cart. The
+  side bars stopped at that band, so on a 4:3 screen the bottom quarter of
+  each side bar was black beside the message box, and with no box up the
+  field showed the band itself as a flat slab. Only the route backdrop
+  (`field`), which is drawn without a band, filled the screen. Now, when a
+  picture loads, its band is filled with the ground just above it mirrored
+  downward, so every scene runs to the bottom of the screen in the field and
+  in both side bars. Rows the art drew stay where they were.
+  With **CLEAR BOXES** turned up, the picture's ground now shows through the
+  message box where the flat band used to, as it always has on route battles
+  -- on a few scenes with the reflection of what stands at the bottom of the
+  picture, such as a gym's platform or a rock.
+
+### Docs
+
+- The install steps name the real file, say where the options are (START ->
+  MODS -> Gen1Arena -> OPTIONS..), and list every option on each game.
+
 ## 0.37.1
 
 ### Fixed

@@ -228,10 +228,9 @@ And two rows of Gold's own, and two of the cart's settings it follows:
   keep theirs.
 - With the cart's **BATTLE BG** on `WORLD`, the picture still goes into the
   bars as far as it reaches (on the classic layout, the side bars of any
-  screen wider than the battle); the strip of it under the art's flat band,
-  beside the message box, takes the letterbox colour as on the other
-  settings; and the world fills everything else, where black used to be.
-  **EDGE TO EDGE** off leaves all of the surround to the world.
+  screen wider than the battle, top to bottom), and the world fills
+  everything else, where black used to be. **EDGE TO EDGE** off leaves all of
+  the surround to the world.
 - With **BATTLE HUD** on `EXTENDED`, a wide battle's HUD and bottom strip sit
   above and below the field; only the side bars are filled, so nothing is
   painted over them.
@@ -443,8 +442,12 @@ Sizes are read from engine source, not guessed:
 - `wide/*.png` -- **304x144**, battlefield is the top **104** rows
   (`WideBattle.FIELD_BOTTOM = 104`)
 
-Rows below the battlefield sit under an opaque message window and are filled
-flat. Nothing is resampled -- a backdrop pixel is exactly one sprite pixel. The
+Rows below the battlefield sit under the message window, and the files fill
+them flat. The mod does not show that flat band: when a picture loads, the band
+is replaced with the ground just above it, mirrored down, so the picture runs
+to the bottom of the screen the way `field` does -- in the side bars beside the
+message box, and on the field whenever no box is up. Nothing is resampled -- a
+backdrop pixel is exactly one sprite pixel. The
 price is cropping: the source art is a 240x112 GBA field, so OG shows its
 middle 160 columns, and WIDE mirror-pads 32 columns onto each side. The mirror
 seam is visible on `default`/`field` where a tree sits near the right edge.
@@ -551,15 +554,55 @@ it should not come back.
 
 ## Install
 
-Import `gen1arena-0.18.1.zip` via MODS -> Import mod .zip.
-Toggle with the mod's **BACKDROPS** option row.
+1. Download **`gen1arena-<version>.zip`** from the
+   [latest release](https://github.com/wild1walker/Gen1Arena/releases/latest)
+   -- the file under *Assets*, not *Source code*.
+2. In the launcher's **MODS** tab, **Import mod .zip** and pick it. Do not unzip
+   it first. Or install **Gen1Arena** from a mod index in the same tab.
+3. Start the game. The mod is on as soon as it is installed; nothing else needs
+   turning on.
 
-Two option rows:
+The same zip covers every game: Red, Blue, Yellow, Gold, Silver, Crystal,
+FireRed, LeafGreen and Emerald (and Ruby and Sapphire, in beta). Gen1Wild UI
+users already have it -- it is one of the bundle's modules, so do not install
+it a second time.
+
+**Finding the options.** They are on the mod's own page, not in the game's
+own option list: **START -> MODS -> Gen1Arena -> OPTIONS..** The path is the
+same on every game. No OPTIONS.. row on that page means the mod did not load:
+**VIEW ERROR..** there, or the manager's errors tab (ERRS, or ERRORS on
+FireRed, LeafGreen and Emerald), says why.
+
+> **0.37.0 and 0.37.1 on FireRed, LeafGreen and Emerald:** the release zip was
+> missing the GBA half of the mod (`gen3.lua`), so it did nothing there, had
+> no options row, and reported no error either. Install 0.38.0 or newer. Red,
+> Blue, Yellow, Gold, Silver and Crystal were not affected, and nor was
+> Gen1Wild UI.
+
+On FireRed, LeafGreen and Emerald (and Ruby and Sapphire, which the engine
+runs in beta) there is one row:
+
+- **BACKDROPS** -- on/off
+
+On Red, Blue, Yellow, Gold, Silver and Crystal:
 
 - **BACKDROPS** -- on/off
 - **MON PAPER** -- lay the field shade back under a pic the matte hollowed
   out, so a pale mon is not a window onto the backdrop. Off leaves the pic
   exactly as the engine hands it over
+- **PIC CUTOUT** -- cut the cart's mon and trainer pics out of their baked
+  white square, so there is no box over the backdrop
+- **EDGE TO EDGE** -- run the picture out into the bars around the battle; off
+  leaves them black
+
+and on Gold, Silver and Crystal also:
+
+- **CLEAR HUD** -- names, levels and HP bars straight on the picture instead of
+  each on its own white block
+- **TIME OF DAY** -- the backdrop follows the clock: Gold's night and morning
+  palettes outdoors
+- **CLEAR BOXES** -- OFF to 100% in steps of 10: how much of the picture shows
+  through the battle's text and menu boxes
 
 and two more in developer mode only (`POKEPORT_DEV=1`, or `--developer`,
 which the engine resolves once and hands each mod as `mod.developer`):

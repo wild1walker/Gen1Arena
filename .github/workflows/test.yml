@@ -40,3 +40,21 @@ jobs:
             echo "== $suite"
             luajit "$suite"
           done
+
+      # The suite above reads the repository; this reads the ZIP.  0.37.1
+      # passed every test and still shipped without gen3.lua, because the
+      # release packed a hand-kept file list.  So build the archive with the
+      # release's own packer and run the suites that boot the mod from
+      # main.lua -- the Gen 3 hand-off included -- inside the unpacked copy,
+      # where a file the zip lacks is a file the test cannot find.
+      - name: Pack the release zip and boot it
+        run: |
+          set -euo pipefail
+          bash tools/pack.sh "$RUNNER_TEMP/dist"
+          mkdir -p "$RUNNER_TEMP/unpacked"
+          unzip -q "$RUNNER_TEMP"/dist/gen1arena-*.zip -d "$RUNNER_TEMP/unpacked"
+          cd "$RUNNER_TEMP/unpacked"
+          for suite in arenagen3_test.lua arenaload_test.lua; do
+            echo "== packed: $suite"
+            luajit "$GITHUB_WORKSPACE/tests/$suite"
+          done

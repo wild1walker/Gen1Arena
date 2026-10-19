@@ -1951,14 +1951,17 @@ do
 end
 
 do
-  io.write("BATTLE BG = WORLD: beside the message box, the art's own floor\n")
+  io.write("BATTLE BG = WORLD: a band the load could not fill\n")
   -- Every 304-wide scene the mod ships ends in a flat band 40 rows tall --
-  -- the rows under the cart's message box -- and the bars stop above it (see
-  -- measureBand).  On the 4:3 screen of the report that leaves the bottom of
-  -- each side bar, beside the message box, to whatever is under it.  On WORLD
-  -- that was the overworld again, under a hard edge where the forest stops.
-  -- It gets the colour every other setting gives it; only the bars the
-  -- picture never covers are the world's.
+  -- the rows under the cart's message box.  The load fills it with the
+  -- picture's own ground (fillBand, the next block); THIS is a host where it
+  -- cannot -- an ImageData with no paste and no setPixel -- and there the
+  -- bars still stop above the band (see measureBand) rather than show it.
+  -- On the 4:3 screen of the report that leaves the bottom of each side bar,
+  -- beside the message box, to whatever is under it.  On WORLD that was the
+  -- overworld again, under a hard edge where the forest stops.  It gets the
+  -- colour every other setting gives it; only the bars the picture never
+  -- covers are the world's.
   --
   -- A fresh load, so the band is measured off a decoded file the way it is
   -- in play: the shared harness's images are all cached unbanded by now.
@@ -2058,6 +2061,255 @@ do
   BattleState.wideLayout = wasWide
 
   love.image.newImageData = realNewImageData
+  love.graphics.getDimensions = wasDims
+  BattleState.battlePanelScale = wasScale
+  backdropW = 160
+end
+
+-- A writable ImageData: pixels in a table, with the two ways fillBand writes
+-- them -- paste through a one-row strip, or setPixel -- each one optional, so
+-- a test can take either away.  `pastes` counts calls, to prove which route
+-- ran.
+local function writableData(w, h, pixel, opts)
+  opts = opts or {}
+  local px = {}
+  for y = 0, h - 1 do
+    px[y] = {}
+    for x = 0, w - 1 do px[y][x] = { pixel(x, y) } end
+  end
+  local data = { w = w, h = h, px = px, pastes = 0, sets = 0,
+                 format = opts.format or "rgba8" }
+  data.getDimensions = function() return w, h end
+  data.getFormat = function() return data.format end
+  data.getPixel = function(_, x, y)
+    local p = px[y][x]
+    return p[1], p[2], p[3], p[4]
+  end
+  if not opts.noSet then
+    data.setPixel = function(_, x, y, r, g, b, a)
+      data.sets = data.sets + 1
+      px[y][x] = { r, g, b, a }
+    end
+  end
+  if not opts.noPaste then
+    data.paste = function(self, src, dx, dy, sx, sy, sw, sh)
+      assert(src ~= self, "an ImageData pasted from itself")
+      if opts.pasteFailsAfter and data.pastes >= opts.pasteFailsAfter then
+        error("paste failed")
+      end
+      data.pastes = data.pastes + 1
+      for j = 0, sh - 1 do
+        for i = 0, sw - 1 do
+          local p = src.px[sy + j][sx + i]
+          px[dy + j][dx + i] = { p[1], p[2], p[3], p[4] }
+        end
+      end
+    end
+  end
+  return data
+end
+
+do
+  io.write("the band, filled with the picture's own ground\n")
+  -- Theeohn, Crystal on a 4:3 handheld: "This is the only background that
+  -- properly fills the screen" -- the route's field.png, the one picture drawn
+  -- with no band.  Every other scene stopped its side bars at the band and
+  -- left the rest black, and with no message box up showed the band itself.
+  -- So the band is filled at load: row 104+k is row 103-k.
+  local fill = mod.exports.arenaFillBand
+  local bandTopOf = mod.exports.arenaBandTop
+  ok(type(fill) == "function", "fillBand is exported")
+
+  local function art(x, y)
+    if y >= 104 then return 0.3, 0.3, 0.3, 1 end
+    return x / 304, y / 144, 0.5, 1
+  end
+  local function mirrored(data, top)
+    for k = 0, data.h - top - 1 do
+      for x = 0, data.w - 1 do
+        local a, b = data.px[top + k][x], data.px[top - 1 - k][x]
+        if a[1] ~= b[1] or a[2] ~= b[2] or a[3] ~= b[3] or a[4] ~= b[4] then
+          return false, ("row %d col %d"):format(top + k, x)
+        end
+      end
+    end
+    return true
+  end
+
+  -- LOVE's way: a row at a time through a strip, never the data into itself.
+  local realNewImageData = love.image.newImageData
+  local strips = {}
+  love.image.newImageData = function(a, b, format, ...)
+    if type(a) == "number" then
+      local strip = writableData(a, b, function() return 0, 0, 0, 0 end,
+                                 { format = format })
+      strip.askedFormat = format
+      strips[#strips + 1] = strip
+      return strip
+    end
+    return realNewImageData(a, b, format, ...)
+  end
+  local data = writableData(304, 144, art)
+  eq(bandTopOf(data, 304, 144), 104, "the art has its 40-row band")
+  ok(fill(data, 304, 144, 104), "the band is filled")
+  local same, where = mirrored(data, 104)
+  ok(same, "row 104+k is row 103-k, all the way down"
+     .. (where and (": not at " .. where) or ""))
+  eq(#strips, 1, "through one strip")
+  eq(strips[1] and strips[1].w, 304, "a row wide")
+  eq(strips[1] and strips[1].h, 1, "and one row tall")
+  eq(strips[1] and strips[1].pastes, 40, "each of the 40 source rows into it")
+  eq(data.pastes, 40, "and each back out into the band")
+  eq(data.sets, 0, "and no pixel by pixel")
+  local untouched = true
+  for y = 0, 103 do
+    local x = (y * 7) % 304
+    local r, g = art(x, y)
+    if data.px[y][x][1] ~= r or data.px[y][x][2] ~= g then untouched = false end
+  end
+  ok(untouched, "every row the art drew is where it was")
+  eq(bandTopOf(data, 304, 144), nil, "and there is no band left to measure")
+
+  eq(strips[1] and strips[1].askedFormat, "rgba8",
+     "the strip is made in the picture's own format")
+  -- A 16-bit PNG decodes to rgba16: a strip in the default rgba8 would round
+  -- every row it carries.
+  local deep = writableData(304, 144, art, { format = "rgba16" })
+  ok(fill(deep, 304, 144, 104), "a 16-bit picture fills")
+  eq(strips[#strips] and strips[#strips].askedFormat, "rgba16",
+     "through a 16-bit strip")
+
+  -- A paste that fails part way: the pixel route redoes the band whole.
+  local flaky = writableData(304, 144, art, { pasteFailsAfter = 9 })
+  ok(fill(flaky, 304, 144, 104), "a paste that fails part way still fills")
+  ok((mirrored(flaky, 104)), "through setPixel, the same mirror")
+  ok(flaky.sets > 0, "and it was setPixel that finished it")
+
+  -- No paste: pixel by pixel, the same picture.
+  local slow = writableData(304, 144, art, { noPaste = true })
+  ok(fill(slow, 304, 144, 104), "a host with setPixel and no paste fills it too")
+  ok((mirrored(slow, 104)), "the same mirror")
+  eq(bandTopOf(slow, 304, 144), nil, "and no band")
+
+  -- Neither: nothing is touched, and the band stays for the bars to stop at.
+  local stuck = writableData(304, 144, art, { noPaste = true, noSet = true })
+  ok(not fill(stuck, 304, 144, 104), "an ImageData that cannot be written says so")
+  eq(bandTopOf(stuck, 304, 144), 104, "and keeps its band, so the trim still applies")
+
+  -- The 160-wide art's band is 48 rows; the deepest row it reads is 47.
+  local og = writableData(160, 144, function(x, y)
+    if y >= 96 then return 0.6, 0.6, 0.2, 1 end
+    return x / 160, y / 144, 0.25, 1
+  end)
+  eq(bandTopOf(og, 160, 144), 96, "the 160-wide art's band is 48 rows")
+  ok(fill(og, 160, 144, 96), "it fills")
+  ok(og.px[143][5][2] == og.px[48][5][2] and og.px[96][5][2] == og.px[95][5][2],
+     "row 96 is row 95 and row 143 is row 48")
+  love.image.newImageData = realNewImageData
+end
+
+do
+  io.write("4:3, WORLD: the side bars run the full height, like field.png\n")
+  -- The load itself: a banded file decoded with a writable ImageData comes
+  -- out with no band, so both side bars carry the picture top to bottom and
+  -- nothing is painted under it -- not black, not the band's colour.
+  local realNewImageData = love.image.newImageData
+  local decoded = {}
+  love.image.newImageData = function(a, b, ...)
+    if type(a) == "string" then
+      local data = writableData(304, 144, function(x, y)
+        if y >= 104 then return 0.3, 0.3, 0.3, 1 end
+        return x / 304, y / 144, 0.5, 1
+      end)
+      decoded[#decoded + 1] = data
+      return data
+    end
+    if type(a) == "number" then
+      return writableData(a, b, function() return 0, 0, 0, 0 end,
+                          { format = (...) })
+    end
+    return realNewImageData(a, b, ...)
+  end
+  backdropW = 304
+  local wasDims, wasScale = love.graphics.getDimensions,
+    BattleState.battlePanelScale
+  love.graphics.getDimensions = function() return 640, 480 end
+  BattleState.battlePanelScale = function(_, w, h)
+    return math.max(1, math.floor(math.min(w / 160, h / 144)))
+  end
+
+  local filled = { id = mod.id, path = mod.path, exports = {}, stored = {},
+                   hooked = {}, events_on = {}, logged = {} }
+  for k, v in pairs(mod) do if filled[k] == nil then filled[k] = v end end
+  filled.options = {
+    define = function() end,
+    get = function(_, key) return filled.stored[key] end,
+    set = function(_, key, value) filled.stored[key] = value end,
+  }
+  filled.hooks = { wrap = function(_, name, fn) filled.hooked[name] = fn end }
+  filled.events = { on = function(_, name, fn) filled.events_on[name] = fn end }
+  BattleState.__gen1arena = nil
+  BattleState.drawScene = function(self, bodyFn)
+    drawn[#drawn + 1] = "scene"
+    if bodyFn then bodyFn() else self:drawPanel() end
+  end
+  -- What the texture is made OF: LOVE copies the pixels at newImage, so a
+  -- fill after that is a fill nobody sees.  The stub keeps a copy of the
+  -- band's last row at that moment.
+  local realNewImage = love.graphics.newImage
+  local atTexture = {}
+  love.graphics.newImage = function(source, ...)
+    if type(source) == "table" and source.px then
+      -- every band row the mirror of its row above, every column
+      local exact = true
+      for k = 0, 39 do
+        local row, above = source.px[104 + k], source.px[103 - k]
+        for x = 0, 303 do
+          local a, b = row[x], above[x]
+          if a[1] ~= b[1] or a[2] ~= b[2] or a[3] ~= b[3] or a[4] ~= b[4] then
+            exact = false
+          end
+        end
+      end
+      atTexture[#atTexture + 1] = exact
+    end
+    return realNewImage(source, ...)
+  end
+  load_("main.lua", filled)
+  filled.events_on["game.ready"]({ game = {} })
+  local hook = filled.hooked["render.letterbox"]
+
+  local payload = { ww = 640, wh = 480, ox = 80, oy = 24, vpw = 480,
+                    vph = 432, scale = 3, dpiX = 1, dpiY = 1 }
+  local function letterboxed(self)
+    frame(self)
+    local f0, d0 = #fills, #draws
+    hook(function() end, payload)
+    return barsSince(f0, d0)
+  end
+
+  local self = screen({ drawsPics = false })
+  self.bgMode = function() return "world" end
+  letterboxed(self)
+  local painted, pictures = letterboxed(self)
+  ok(#decoded > 0, "the backdrop was decoded through the writable ImageData")
+  ok(#atTexture > 0 and atTexture[1] == true,
+     "and its band was filled, every row and column of it, before it "
+     .. "became a texture")
+  eq(#pictures, 2, "the picture goes into both side bars")
+  eq(pictures[1] and pictures[1].a and pictures[1].a.h, 144,
+     "all 144 rows of it, the band's included")
+  eq(pictures[2] and pictures[2].a and pictures[2].a.h, 144, "on both sides")
+  eq(#painted, 0, "and nothing is painted under them: no black beside the box")
+
+  self.bgMode = function() return "white" end
+  painted, pictures = letterboxed(self)
+  eq(#painted, 8, "WHITE still lays the letterbox colour first, as before")
+  eq(pictures[1] and pictures[1].a and pictures[1].a.h, 144,
+     "and the picture over it runs the full height")
+
+  love.image.newImageData = realNewImageData
+  love.graphics.newImage = realNewImage
   love.graphics.getDimensions = wasDims
   BattleState.battlePanelScale = wasScale
   backdropW = 160
