@@ -40,11 +40,23 @@ do
   end
   if third then
     local source = self:read("gen3.lua")
-    local chunk, problem = source
-      and load(source, "@" .. tostring(self.path) .. "/gen3.lua")
+    -- Its own statement, not `source and load(...)`: an `and` keeps only
+    -- load's first value, and the compiler's file:line is the second.
+    local chunk, problem
+    if source then
+      chunk, problem = load(source, "@" .. tostring(self.path) .. "/gen3.lua")
+    end
+    -- An error, not a log line.  0.37.0 and 0.37.1 shipped without this file
+    -- and said so only to the log, so the mod read as loaded, with no
+    -- options, no backdrops, and an empty ERRS: *"I don't even get a
+    -- backdrops option in the menu."*  Raised, the loader marks the mod
+    -- failed, and the sentence is on its VIEW ERROR.. page and in ERRS.
     if not chunk then
-      self.log:error("gen3.lua did not load: %s", tostring(problem or "missing"))
-      return {}
+      error(source
+        and ("gen3.lua did not load: %s"):format(tostring(problem))
+        or "gen3.lua is missing from this install, so FireRed, LeafGreen and "
+           .. "Emerald get no backdrops; reinstall Gen1Arena from its latest "
+           .. "release", 0)
     end
     local install = chunk()
     if type(install) == "function" then install(self) end
@@ -225,12 +237,26 @@ local loaded = false
 -- They ARE seen in the bars.  On the classic surface this mod bleeds the WIDE
 -- art into the wings either side (see `artLayout`), and out there the cart has
 -- no message box -- so the band arrives as a slab of flat colour across the
--- bottom of both wings, which is the report: *"there is still a bar of solid
--- color at the bottom, can we make it so those are cut off?"*
+-- bottom of both wings, which was the first report: *"there is still a bar of
+-- solid color at the bottom, can we make it so those are cut off?"*
 --
--- So they are cut off.  `coverQuads` clamps every bar's source rectangle to
--- stop at this row, and whatever is left of the bar keeps the letterbox
--- colour -- the picture ends where the picture stops being a picture.
+-- Cutting them off -- each bar's source stopped at this row, the rest of the
+-- bar left the letterbox colour -- answered that and made the second: on a
+-- 4:3 handheld the bottom quarter of both side bars went black beside the
+-- message box, and with no box up the field showed the slab itself.  Route
+-- battles never did, because field.png is the one picture drawn with no band:
+-- *"This is the only background that properly fills the screen."*
+--
+-- So every picture is made to be one.  At load the band is filled with the
+-- picture's own ground, the rows above it mirrored down into it (`fillBand`),
+-- before the pixels become a texture.  The bars then run the full height like
+-- field.png's, and there is no flat slab anywhere to see.  Mirrored, because
+-- it adds nothing that is not in the picture and leaves every row the art
+-- drew where it was -- and it is how the pack padded this art sideways.  The
+-- trim below stays for a picture the fill could not reach -- an ImageData
+-- that can be neither pasted into nor set, or a texture that had to be made
+-- from the path rather than the decoded pixels: the band is cut off rather
+-- than shown.
 --
 -- Measured off the file rather than declared, so re-authored art is measured
 -- rather than trimmed on an assumption.  A band under eight rows is not a
@@ -269,8 +295,42 @@ local function measureBand(source, iw, ih)
   return top
 end
 
+-- The band's rows, `top` down, each the row as far above `top` as it is
+-- below: row top+k is row top-1-k.  measureBand never returns a band over
+-- half the picture, so every source row is above the band and none is
+-- written before it is read.  A row at a time through a one-row strip
+-- rather than pixel by pixel -- 40 rows of 304 is twelve thousand calls the
+-- other way, on the frame a battle opens -- and never `data:paste(data)`:
+-- an ImageData as its own source is nothing LOVE promises to handle.  true
+-- when every row was filled.
+local function fillBand(data, iw, ih, top)
+  if type(data.paste) == "function" and love.image
+      and type(love.image.newImageData) == "function" then
+    local okFormat, format = pcall(data.getFormat, data)
+    local okStrip, strip = pcall(love.image.newImageData, iw, 1,
+                                 okFormat and format or nil)
+    if okStrip and strip and pcall(function()
+          for k = 0, ih - top - 1 do
+            strip:paste(data, 0, 0, 0, top - 1 - k, iw, 1)
+            data:paste(strip, 0, top + k, 0, 0, iw, 1)
+          end
+        end) then
+      return true
+    end
+    -- a paste that failed part way leaves rows the pixel route rewrites whole
+  end
+  if type(data.setPixel) ~= "function" then return false end
+  return (pcall(function()
+    for k = 0, ih - top - 1 do
+      for x = 0, iw - 1 do
+        data:setPixel(x, top + k, data:getPixel(x, top - 1 - k))
+      end
+    end
+  end))
+end
+
 -- Where the picture stops being a picture, for the bars.  nil when the whole
--- of it is one.
+-- of it is one -- which, once `fillBand` has run, is every picture.
 local function pictureBottom(img)
   local mark = bandTop[img]
   if mark == nil or mark == false then return nil end
@@ -293,11 +353,16 @@ local function loadImage(layout, name)
   local img, data
   if love.image and type(love.image.newImageData) == "function" then
     local okData, decoded = pcall(love.image.newImageData, path)
-    local okDim, dw = false, nil
+    local okDim, dw, dh = false, nil, nil
     if okData and decoded and type(decoded.getDimensions) == "function" then
-      okDim, dw = pcall(decoded.getDimensions, decoded)
+      okDim, dw, dh = pcall(decoded.getDimensions, decoded)
     end
     if okDim and type(dw) == "number" then
+      -- The band filled with the picture's own ground before the pixels are
+      -- a texture; see the band note above.  measureBand below then reads
+      -- the filled pixels, so the bars are told the truth either way.
+      local band = type(dh) == "number" and measureBand(decoded, dw, dh)
+      if band then fillBand(decoded, dw, dh, band) end
       local okImage, made = pcall(love.graphics.newImage, decoded)
       if okImage and made then img, data = made, decoded end
     end
@@ -1661,9 +1726,10 @@ local function coverQuads(img, iw, ih, view, rects, surfW, surfH, docked)
   local sx, sy, dx, dy = surfaceFit(iw, ih, surfW, surfH, view)
   if not sx then return nil end
   local scale = sx
-  -- The bars stop where the flat band starts; see measureBand.  On the game
-  -- screen those rows are under the cart's message box, in the wings there is
-  -- no message box, and a slab of flat colour is not scenery.
+  -- The bars run the picture's full height: its band was filled at load (see
+  -- the band note at measureBand).  Only a band the load could not fill stops
+  -- them -- in the wings there is no message box, and a slab of flat colour is
+  -- not scenery.
   local floorV = pictureBottom(img) or ih
   -- `docked` is in the key because it changes which bars there are on the
   -- same view (see bleedRects), and the quads are cached by the bar's index.
@@ -2076,14 +2142,14 @@ local function bleedInto(view)
   -- rather than a stretched smear of itself.
   --
   -- On WORLD that surround is the world, already drawn, so it keeps every
-  -- part of the bars the picture never covers.  What it does not get is the
-  -- part the picture DOES cover but is cut off from: the flat band under the
-  -- message box (see measureBand), which `coverQuads` stops each bar above.
-  -- Left to the world, that is a block of overworld tiles beside the message
-  -- box, under a hard edge where the art stops -- on the 4:3 screen of the
-  -- report, the bottom quarter of each side bar.  It gets the colour every
-  -- other setting gives it, so the picture's own footprint reads the same on
-  -- WORLD as anywhere else and only the world is round it.
+  -- part of the bars the picture never covers.  A picture whose band was
+  -- filled at load covers its whole footprint and nothing more is painted.
+  -- What is left is the fallback, a band the load could not fill: the part
+  -- the picture DOES cover but is cut off from, which `coverQuads` stops each
+  -- bar above.  Left to the world, that is a block of overworld tiles beside
+  -- the message box, under a hard edge where the art stops.  It gets the
+  -- colour every other setting gives it, so the picture's own footprint reads
+  -- the same on WORLD as anywhere else and only the world is round it.
   local band = world and pictureBottom(img) or nil
   local g = love.graphics
   local r0, g0, b0 = barColor()
@@ -2151,6 +2217,9 @@ mod.exports.arenaPanelRect = panelRect
 -- picture.  See measureBand -- the rows below it are the cart's message box's
 -- paper, and the bars have no message box.
 mod.exports.arenaBandTop = measureBand
+-- ...and what is done about it: the band's rows, the picture's own ground
+-- mirrored into them, so the bars have no band to stop at.
+mod.exports.arenaFillBand = fillBand
 mod.exports.arenaSeeView = function(view) lastView = view end
 
 -- The Gen 2 selection, for tests.  All of it is pure -- a map header and a

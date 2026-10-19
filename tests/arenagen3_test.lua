@@ -435,5 +435,37 @@ do
   BattleBg.draw = before
 end
 
+do
+  io.write("an install with no gen3.lua says so\n")
+  -- 0.37.0 and 0.37.1 shipped without gen3.lua, and main.lua told only the
+  -- log: the mod read as loaded, with no row, no backdrops and an empty ERRS.
+  -- *"I don't even get a backdrops option in the menu."*  Now the door raises,
+  -- and the loader's pcall turns that into a failed mod with this sentence on
+  -- its VIEW ERROR.. page.
+  local missing = armMod()
+  missing.generation = 3
+  missing.read = function() return nil end
+  local before = BattleBg.draw
+  local loaded, why = pcall(load_, "main.lua", missing)
+  ok(not loaded, "the load fails instead of reading as loaded")
+  ok(type(why) == "string" and why:find("gen3.lua is missing", 1, true) ~= nil
+       and why:find("reinstall", 1, true) ~= nil,
+     "with a sentence a player can act on: " .. tostring(why))
+  ok(BattleBg.draw == before, "and nothing is installed")
+
+  -- A gen3.lua that is there but does not compile names the compiler's line.
+  local broken = armMod()
+  broken.generation = 3
+  broken.read = function() return "return function(mod) end end" end
+  loaded, why = pcall(load_, "main.lua", broken)
+  ok(not loaded and type(why) == "string"
+       and why:find("gen3.lua did not load", 1, true) ~= nil,
+     "a gen3.lua that does not compile fails the load too: " .. tostring(why))
+  ok(type(why) == "string" and why:find("gen3.lua:%d+:") ~= nil
+       and not why:find(": nil", 1, true),
+     "naming the compiler's file and line, not nil: " .. tostring(why))
+  ok(BattleBg.draw == before, "and installs nothing")
+end
+
 io.write(("arena gen3: %d passed, %d failed\n"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)
