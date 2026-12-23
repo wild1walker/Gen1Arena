@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.38.1
+
+### Fixed
+
+- **No more dark bars down the sides of a 3D battle.** With a voxel mod
+  drawing the battle and the game's own **BATTLE BG** on `WORLD`, everything
+  outside the middle of the screen was darkened, the HP boxes included. `WORLD`
+  dims the overworld around a flat battle; under a 3D battle there is no
+  overworld there, only the rest of the scene, so the dimming landed on that.
+  It is now lifted whenever a 3D battle is what is on screen. A flat battle on
+  `WORLD` keeps its dim, and your setting is not changed.
+
 ## 0.38.0
 
 ### Fixed
