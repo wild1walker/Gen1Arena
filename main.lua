@@ -4401,9 +4401,53 @@ mod.events:on("map.entered", function()
   prewarmJobs = false
 end)
 
+-- ------- BATTLE BG = WORLD over a 3D battle
+--
+-- WORLD keeps the frozen overworld round the battle and dims it, so the
+-- battle reads as the foreground: the engine paints 55% black over everything
+-- outside the 160x144 panel (Renderer.battleDim, off BattleState:bgMode).
+-- Under a voxel mod's staged battle there is no overworld round the panel.
+-- The scene runs to the edges of the window, HUD and all, and that veil lands
+-- on it as a dark bar down each side.  Reported as "keep getting these black
+-- bars", with a photo of exactly that.
+--
+-- The forks know WORLD cannot work with a 3D battle and put the setting back
+-- to WHITE, but only from their own menu, load and update hooks, so a battle
+-- can still be drawn with it on.  This hook runs inside the frame, after the
+-- engine has decided to dim and before it paints, which makes it the one
+-- place the answer is always right -- and it leaves the setting alone.
+--
+-- Asked of the frame, not of a mod list: a battle on the stack is presenting
+-- a 3D shot, and that shot's canvas is what replaced the world on THIS frame.
+-- A voxel overworld behind a flat battle is a real surround and keeps its dim.
+-- Zero rather than nil, because the engine reads non-nil as "a world-backed
+-- battle" elsewhere.
+local function liftDimOffScene()
+  if not (ok_rend and type(Renderer) == "table") then return false end
+  local override = Renderer.worldOverride
+  if override == nil or (tonumber(Renderer.battleDim) or 0) <= 0 then
+    return false
+  end
+  local okGame, Game = pcall(require, "src.core.Game")
+  local stack = okGame and type(Game) == "table" and Game.stack
+  local states = type(stack) == "table" and stack.states or nil
+  for i = #(states or {}), 1, -1 do
+    local state = states[i]
+    local shot = type(state) == "table" and rawget(state, "dramaticShapeShot")
+    if type(shot) == "table" and shot.canvas == override then
+      Renderer.battleDim = 0
+      return true
+    end
+  end
+  return false
+end
+
+mod.exports.arenaLiftDim = liftDimOffScene
+
 mod.hooks:wrap("render.letterbox", function(nextLink, view)
   -- Kept for the NEXT frame's `artLayout`; see wantsWideArt.
   if type(view) == "table" then lastView = view end
+  pcall(liftDimOffScene)
   local ok, err = pcall(bleedInto, view)
   if not ok then
     bleedImage = nil

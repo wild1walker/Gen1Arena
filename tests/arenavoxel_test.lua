@@ -130,5 +130,53 @@ do
      "and a fork with 3D battles off never sets it, so the backdrop stays")
 end
 
+io.write("BATTLE BG = WORLD puts no dark bars on a 3D battle\n")
+do
+  local Game = { stack = { states = {} } }
+  package.preload["src.core.Game"] = function() return Game end
+  local letterbox = mod.hooked["render.letterbox"]
+  ok(type(letterbox) == "function", "the frame's own hook is where this runs")
+  local calls = 0
+  local function frame()
+    letterbox(function() calls = calls + 1 end, nil)
+    return Renderer.battleDim
+  end
+
+  local scene = { canvas = true }
+  local battle = { dramaticShapeShot = { canvas = scene } }
+  installed = "DRAMALESS_SHAPE"
+
+  Game.stack.states = { {}, battle, { textbox = true } }
+  Renderer.worldOverride, Renderer.battleDim = scene, 0.55
+  eq(frame(), 0, "the engine's 55% veil does not go over the 3D scene, "
+    .. "with a text box up over the battle too")
+
+  -- the stand-alone mod has no voxel resolver at all, and does not need one
+  installed = nil
+  Renderer.battleDim = 0.55
+  eq(frame(), 0, "and it is asked of the frame, not of a mod list")
+
+  -- 3D battles off: a flat battle over a voxel OVERWORLD is a real surround
+  Game.stack.states = { {}, {} }
+  Renderer.battleDim = 0.55
+  eq(frame(), 0.55, "a flat battle over a voxel map keeps its dim")
+
+  -- a shot left over from an earlier frame is not this frame's world
+  battle.dramaticShapeShot = { canvas = { canvas = true } }
+  Game.stack.states = { {}, battle }
+  Renderer.battleDim = 0.55
+  eq(frame(), 0.55, "a shot that is not on screen changes nothing")
+
+  Renderer.worldOverride = nil
+  battle.dramaticShapeShot = { canvas = scene }
+  Renderer.battleDim = 0.55
+  eq(frame(), 0.55, "nor does one with no world replaced: WORLD as it was")
+
+  Renderer.battleDim = nil
+  Renderer.worldOverride = scene
+  eq(frame(), nil, "and a battle nothing dims is not touched")
+  eq(calls, 6, "the rest of the chain always runs")
+end
+
 io.write(("\n%d passed, %d failed\n"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)
